@@ -1,20 +1,28 @@
-FROM composer:2 AS deps
+FROM node:22-alpine AS build
+RUN apk add --no-cache openssl && corepack enable
 WORKDIR /app
-COPY api/composer.json api/composer.lock ./
-RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
-COPY api/ ./
-RUN composer dump-autoload --optimize --no-dev
 
-FROM php:8.3-fpm-alpine
-# intl is required by Laravel's Number helpers (traffic and file sizes on the dashboard).
-RUN apk add --no-cache postgresql-dev icu-dev $PHPIZE_DEPS \
- && docker-php-ext-install pdo_pgsql opcache intl \
- && pecl install redis && docker-php-ext-enable redis \
- && apk del $PHPIZE_DEPS
-WORKDIR /var/www/html
-COPY --from=deps /app ./
-# Fail the build if PHP lacks anything the locked packages require.
-COPY --from=composer:2 /usr/bin/composer /tmp/composer
-RUN /tmp/composer check-platform-reqs --no-dev && rm /tmp/composer
-RUN chown -R www-data:www-data storage bootstrap/cache
-USER www-data
+COPY api/package.json api/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY api/prisma ./prisma
+RUN pnpm exec prisma generate
+
+COPY api/ ./
+RUN pnpm build
+
+FROM node:22-alpine AS runner
+RUN apk add --no-cache openssl && corepack enable
+WORKDIR /app
+ENV NODE_ENV=production
+
+COPY api/package.json api/pnpm-lock.yaml ./
+RUN pnpm install --prod --frozen-lockfile
+
+COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=build /app/prisma ./prisma
+COPY --from=build /app/dist ./dist
+
+USER node
+EXPOSE 8000
+CMD ["node", "dist/index.js"]

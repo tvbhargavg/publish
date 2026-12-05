@@ -1,7 +1,7 @@
 [Unit]
-Description=publish Laravel scheduler (one run)
+Description=publish stale tunnel reaper (one run)
 [Service]
 Type=oneshot
 User=www-data
 WorkingDirectory=/var/www/publish/api
-ExecStart=/usr/bin/php artisan schedule:run --no-interaction
+ExecStart=/usr/bin/node dist/scripts/reap.js

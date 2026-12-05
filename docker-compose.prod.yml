@@ -24,20 +24,26 @@ services:
     build: { context: ., dockerfile: deploy/docker/Dockerfile.api }
     restart: unless-stopped
     env_file: .env.production
-    environment: { DB_HOST: postgres, REDIS_HOST: redis, APP_ENV: production, APP_DEBUG: "false" }
+    environment: { DB_HOST: postgres, REDIS_HOST: redis, APP_ENV: production, PORT: "8000" }
     depends_on: [postgres, redis]
+  portal:
+    build: { context: ., dockerfile: deploy/docker/Dockerfile.portal }
+    restart: unless-stopped
+    env_file: .env.production
+    environment: { API_INTERNAL_URL: http://api:8000, PORT: "3000" }
+    depends_on: [api]
   scheduler:
     build: { context: ., dockerfile: deploy/docker/Dockerfile.api }
     restart: unless-stopped
     env_file: .env.production
     environment: { DB_HOST: postgres, REDIS_HOST: redis, APP_ENV: production }
-    command: sh -c 'while true; do php artisan schedule:run --no-interaction; sleep 60; done'
+    command: sh -c 'while true; do node dist/scripts/reap.js; sleep 60; done'
     depends_on: [postgres, redis]
   web:
     image: nginx:1.27-alpine
     restart: unless-stopped
     volumes: ["./deploy/docker/nginx-api.conf:/etc/nginx/conf.d/default.conf:ro"]
-    depends_on: [api]
+    depends_on: [api, portal]
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped

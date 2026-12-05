@@ -13,10 +13,13 @@ vendor/
 coverage.out
 .idea/
 .vscode/
-api/vendor/
 api/node_modules/
+api/dist/
 api/.env
-api/storage/*.key
+portal/node_modules/
+portal/.next/
+portal/.env
+.run/
 
 .playwright-mcp/
 

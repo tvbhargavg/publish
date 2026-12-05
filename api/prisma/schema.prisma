@@ -1,0 +1,114 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                Int       @id @default(autoincrement())
+  name              String    @db.VarChar(100)
+  email             String    @unique @db.VarChar(190)
+  emailVerifiedAt   DateTime? @map("email_verified_at")
+  password          String    @db.VarChar(255)
+  isAdmin           Boolean   @default(false) @map("is_admin")
+  tunnelAccess      Boolean   @default(false) @map("tunnel_access")
+  maxTunnels        Int       @default(4) @map("max_tunnels")
+  maxReservations   Int       @default(3) @map("max_reservations")
+  monthlyBytesLimit BigInt?   @map("monthly_bytes_limit")
+  theme             String    @default("system") @db.VarChar(16)
+  disabledAt        DateTime? @map("disabled_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  sessions     WebSession[]
+  tokens       PersonalAccessToken[]
+  reservations SubdomainReservation[]
+  tunnels      Tunnel[]
+  auditLogs    AuditLog[]
+
+  @@map("users")
+}
+
+model WebSession {
+  id        String   @id @db.VarChar(64)
+  userId    Int      @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("web_sessions")
+}
+
+model PersonalAccessToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int       @map("user_id")
+  name       String    @db.VarChar(64)
+  token      String    @unique @db.VarChar(64)
+  lastUsedAt DateTime? @map("last_used_at")
+  expiresAt  DateTime? @map("expires_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("personal_access_tokens")
+}
+
+model SubdomainReservation {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  subdomain String   @unique @db.VarChar(63)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("subdomain_reservations")
+}
+
+model Tunnel {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      Int       @map("user_id")
+  tokenId     Int?      @map("token_id")
+  subdomain   String    @db.VarChar(63)
+  localPort   Int       @map("local_port")
+  status      String    @default("active") @db.VarChar(16)
+  startedAt   DateTime  @default(now()) @map("started_at")
+  closedAt    DateTime? @map("closed_at")
+  closeReason String?   @map("close_reason") @db.VarChar(64)
+  requests    BigInt    @default(0)
+  bytesIn     BigInt    @default(0) @map("bytes_in")
+  bytesOut    BigInt    @default(0) @map("bytes_out")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([subdomain])
+  @@index([userId, status])
+  @@index([status, startedAt])
+  @@map("tunnels")
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    Int?     @map("actor_id")
+  action     String   @db.VarChar(64)
+  targetType String?  @map("target_type") @db.VarChar(64)
+  targetId   String?  @map("target_id") @db.VarChar(64)
+  metadata   Json?
+  ip         String?  @db.VarChar(45)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@map("audit_logs")
+}

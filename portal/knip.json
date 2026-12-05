@@ -1,0 +1,12 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": ["src/components/ui/**", "e2e/**"],
+  "ignoreDependencies": [
+    "@typescript-eslint/eslint-plugin",
+    "@typescript-eslint/parser",
+    "eslint-config-next",
+    "shadcn",
+    "tw-animate-css"
+  ],
+  "ignoreExportsUsedInFile": true
+}
