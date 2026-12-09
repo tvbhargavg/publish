@@ -1,6 +1,13 @@
 import { API_ENDPOINTS } from "@/constants";
 import { apiClient } from "@/lib/api-client";
-import type { AuditLogItem, PaginationMeta, TunnelItem, User } from "@/types";
+import type {
+  AuditLogItem,
+  PaginationMeta,
+  TunnelItem,
+  UpstreamCheckResult,
+  UpstreamRouteItem,
+  User,
+} from "@/types";
 
 export interface AdminUsersResponse {
   data: User[];
@@ -17,6 +24,11 @@ export interface AdminAuditResponse {
   data: AuditLogItem[];
   meta: PaginationMeta;
   actions: string[];
+}
+
+export interface AdminUpstreamsResponse {
+  data: UpstreamRouteItem[];
+  meta: PaginationMeta;
 }
 
 export const adminService = {
@@ -84,6 +96,61 @@ export const adminService = {
     const { data } = await apiClient.get<AdminAuditResponse>(
       API_ENDPOINTS.ADMIN_AUDIT,
       { params },
+    );
+    return data;
+  },
+
+  async listUpstreams(params: {
+    q?: string;
+    status?: string;
+    page?: number;
+    per_page?: number;
+  }): Promise<AdminUpstreamsResponse> {
+    const { data } = await apiClient.get<AdminUpstreamsResponse>(
+      API_ENDPOINTS.ADMIN_UPSTREAMS,
+      { params },
+    );
+    return data;
+  },
+
+  async createUpstream(payload: {
+    subdomain: string;
+    target_url: string;
+    preserve_host?: boolean;
+    enabled?: boolean;
+    description?: string | null;
+  }): Promise<UpstreamRouteItem> {
+    const { data } = await apiClient.post<UpstreamRouteItem>(
+      API_ENDPOINTS.ADMIN_UPSTREAMS,
+      payload,
+    );
+    return data;
+  },
+
+  async updateUpstream(
+    id: number,
+    payload: {
+      subdomain?: string;
+      target_url?: string;
+      preserve_host?: boolean;
+      enabled?: boolean;
+      description?: string | null;
+    },
+  ): Promise<UpstreamRouteItem> {
+    const { data } = await apiClient.patch<UpstreamRouteItem>(
+      `${API_ENDPOINTS.ADMIN_UPSTREAMS}/${id}`,
+      payload,
+    );
+    return data;
+  },
+
+  async deleteUpstream(id: number): Promise<void> {
+    await apiClient.delete(`${API_ENDPOINTS.ADMIN_UPSTREAMS}/${id}`);
+  },
+
+  async checkUpstream(id: number): Promise<UpstreamCheckResult> {
+    const { data } = await apiClient.post<UpstreamCheckResult>(
+      `${API_ENDPOINTS.ADMIN_UPSTREAMS}/${id}/check`,
     );
     return data;
   },

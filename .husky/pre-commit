@@ -1,0 +1,12 @@
+#!/usr/bin/env sh
+set -e
+
+pnpm --dir api run lint
+pnpm --dir api run type-check
+pnpm --dir portal run lint
+pnpm --dir portal run type-check
+pnpm --dir portal run dead-code
+
+if command -v go >/dev/null 2>&1; then
+  go vet ./...
+fi

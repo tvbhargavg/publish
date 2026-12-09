@@ -50,6 +50,8 @@ export interface AppConfig {
     tls: boolean;
     publicPort: number;
     internalSecret: string;
+    adminUrl: string;
+    inspectorUrl: string;
     allowUnreservedCustom: boolean;
     allowRegistration: boolean;
     freeMaxTunnels: number;
@@ -109,6 +111,8 @@ export function loadConfig(): AppConfig {
       tls: parseBool(process.env.TUNNEL_TLS, false),
       publicPort: parseIntOr(process.env.TUNNEL_PUBLIC_PORT, 443),
       internalSecret: process.env.INTERNAL_API_SECRET || "",
+      adminUrl: (process.env.TUNNEL_SERVER_ADMIN_URL || "http://127.0.0.1:9090").replace(/\/+$/, ""),
+      inspectorUrl: (process.env.TUNNEL_INSPECTOR_URL || "http://localhost:4040").replace(/\/+$/, ""),
       allowUnreservedCustom: parseBool(process.env.TUNNEL_ALLOW_UNRESERVED_CUSTOM, true),
       allowRegistration: parseBool(process.env.ALLOW_REGISTRATION, false),
       freeMaxTunnels: parseIntOr(process.env.FREE_MAX_TUNNELS, 1),

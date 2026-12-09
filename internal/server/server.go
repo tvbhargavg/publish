@@ -40,15 +40,17 @@ type Server struct {
 	reg     registry.Registry
 	Metrics Metrics
 
-	dash     http.Handler
-	pubLimit *security.RateLimiter
-	ctlLimit *security.RateLimiter
-	mu       sync.RWMutex
-	tunnels  map[string]*tunnel
+	dash       http.Handler
+	pubLimit   *security.RateLimiter
+	ctlLimit   *security.RateLimiter
+	mu         sync.RWMutex
+	tunnels    map[string]*tunnel
+	upstreamMu sync.RWMutex
+	upstreams  map[string]*upstreamProxy
 }
 
 func New(cfg *config.Config, log *slog.Logger, auth authclient.Backend, reg registry.Registry) *Server {
-	s := &Server{cfg: cfg, log: log, auth: auth, reg: reg, tunnels: map[string]*tunnel{},
+	s := &Server{cfg: cfg, log: log, auth: auth, reg: reg, tunnels: map[string]*tunnel{}, upstreams: map[string]*upstreamProxy{},
 		pubLimit: security.NewRateLimiter(cfg.RateLimitPerIP, int(cfg.RateLimitPerIP*2)+1),
 		ctlLimit: security.NewRateLimiter(2, 10)}
 	s.dash = newDashboardProxy(cfg)
@@ -204,6 +206,7 @@ func (s *Server) handleAgent(ctx context.Context, conn net.Conn) {
 	defer func() {
 		s.removeTunnel(t)
 		_ = s.reg.Release(context.Background(), t.sub, t.id)
+		_ = s.reg.ClearInspect(context.Background(), t.id)
 		cctx, c := context.WithTimeout(context.Background(), 5*time.Second)
 		defer c()
 		s.auth.Closed(cctx, t.id, authclient.Usage{Requests: t.requests.Load(), BytesIn: t.bIn.Load(), BytesOut: t.bOut.Load(), Reason: reason})
@@ -480,6 +483,12 @@ func (s *Server) PublicHandler() http.Handler {
 		}
 		t, code := s.lookup(r.Context(), r.Host)
 		if t == nil {
+			if up, ucode := s.lookupUpstream(r.Context(), r.Host); up != nil {
+				s.proxyWithInspect(w, r, up.proxy, up.uuid, up.sub, "upstream", nil)
+				return
+			} else if ucode != http.StatusNotFound {
+				code = ucode
+			}
 			http.Error(w, http.StatusText(code), code)
 			return
 		}
@@ -491,10 +500,10 @@ func (s *Server) PublicHandler() http.Handler {
 			return
 		}
 		t.requests.Add(1)
-		var in atomic.Int64
-		r.Body = countingBody{http.MaxBytesReader(w, r.Body, s.cfg.MaxBodyBytes), &in}
-		defer func() { t.bOut.Add(w.n); t.bIn.Add(in.Load()); s.Metrics.BytesIn.Add(in.Load()) }()
-		t.proxy.ServeHTTP(w, r)
+		s.proxyWithInspect(w, r, t.proxy, t.id, t.sub, "tunnel", func(bytesIn, bytesOut int64) {
+			t.bIn.Add(bytesIn)
+			t.bOut.Add(bytesOut)
+		})
 	})
 }
 
@@ -514,5 +523,6 @@ func (s *Server) AdminHandler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		s.Metrics.write(w, s.ActiveTunnels())
 	})
+	mux.HandleFunc("/internal/replay", s.handleInternalReplay)
 	return mux
 }

@@ -1,7 +1,6 @@
 import globals from "globals";
 import pluginJs from "@eslint/js";
 import pluginReact from "eslint-plugin-react";
-import pluginPrettier from "eslint-plugin-prettier";
 import pluginImport from "eslint-plugin-import";
 import tseslint from "typescript-eslint";
 
@@ -24,7 +23,6 @@ export default tseslint.config(
   {
     files: ["**/*.{js,mjs,cjs,jsx,ts,tsx}"],
     plugins: {
-      prettier: pluginPrettier,
       react: pluginReact,
       import: pluginImport,
     },
@@ -45,7 +43,6 @@ export default tseslint.config(
       },
     },
     rules: {
-      "prettier/prettier": ["error"],
       "no-unused-vars": "off",
       "@typescript-eslint/no-unused-vars": [
         "error",

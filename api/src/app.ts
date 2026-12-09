@@ -4,6 +4,7 @@ import { authenticate } from "./middleware/auth.js";
 import { createAdminRouter } from "./routes/admin.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createConfigRouter } from "./routes/config.js";
+import { createPublicInspectRouter } from "./routes/inspect.js";
 import { createInstallRouter } from "./routes/install.js";
 import { createInternalRouter } from "./routes/internal.js";
 import { createProfileRouter } from "./routes/profile.js";
@@ -54,11 +55,12 @@ export function createApp(deps: AppDeps = {}) {
     (req) => req.ip || "unknown",
   );
 
-  app.use("/internal/v1", internalLimiter, createInternalRouter(authorizer));
+  app.use("/internal/v1", internalLimiter, createInternalRouter(authorizer, registry));
 
   const apiRouter = express.Router();
   apiRouter.use(apiLimiter);
   apiRouter.use(createConfigRouter());
+  apiRouter.use(createPublicInspectRouter(registry));
   apiRouter.use(createAuthRouter({ mailer, limiter }));
   apiRouter.use(createProfileRouter({ mailer }));
   apiRouter.use(createTokensRouter());

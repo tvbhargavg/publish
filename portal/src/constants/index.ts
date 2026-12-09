@@ -13,7 +13,10 @@ export const ROUTES = {
   PROFILE: "/profile",
   ADMIN: "/admin",
   ADMIN_TUNNELS: "/admin/tunnels",
+  ADMIN_UPSTREAMS: "/admin/upstreams",
   ADMIN_AUDIT: "/admin/audit",
+  TUNNEL_DETAIL: "/tunnels",
+  INSPECT: "/inspect",
 } as const;
 
 export const PUBLIC_AUTH_ROUTES = new Set<string>([
@@ -39,7 +42,9 @@ export const API_ENDPOINTS = {
   TUNNELS_HISTORY: "/api/v1/tunnels/history",
   USAGE: "/api/v1/usage",
   INSTALL: "/api/v1/install",
+  INSPECT: "/api/v1/inspect",
   ADMIN_USERS: "/api/v1/admin/users",
   ADMIN_TUNNELS: "/api/v1/admin/tunnels",
+  ADMIN_UPSTREAMS: "/api/v1/admin/upstreams",
   ADMIN_AUDIT: "/api/v1/admin/audit-logs",
 } as const;

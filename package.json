@@ -1,0 +1,14 @@
+{
+  "name": "publish-monorepo",
+  "private": true,
+  "scripts": {
+    "prepare": "husky",
+    "lint": "pnpm --dir api run lint && pnpm --dir portal run lint",
+    "type-check": "pnpm --dir api run type-check && pnpm --dir portal run type-check",
+    "dead-code": "pnpm --dir portal run dead-code",
+    "check": "pnpm run lint && pnpm run type-check && pnpm run dead-code"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7"
+  }
+}

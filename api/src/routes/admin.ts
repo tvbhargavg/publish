@@ -5,6 +5,7 @@ import { prisma } from "../db.js";
 import { config } from "../env.js";
 import { requireActive, requireAdmin, requireAuth, requireVerified } from "../middleware/auth.js";
 import { recordAudit } from "../services/audit.js";
+import { attachTunnelInspectRoutes } from "../services/inspect.js";
 import type { TunnelAuthorizer } from "../services/tunnel-authorizer.js";
 import type { TunnelRegistry } from "../services/tunnel-registry.js";
 import { HttpError, ValidationError } from "../utils/errors.js";
@@ -25,6 +26,7 @@ import {
   optInt,
   reqString,
 } from "../utils/validate.js";
+import { attachAdminUpstreamsRoutes } from "./admin-upstreams.js";
 
 export function createAdminRouter(deps: {
   registry: TunnelRegistry;
@@ -232,7 +234,11 @@ export function createAdminRouter(deps: {
 
     const data = await Promise.all(
       rows.map(async (t) => ({
-        ...presentTunnel(t, await deps.registry.get(t.subdomain)),
+        ...presentTunnel(
+          t,
+          await deps.registry.get(t.subdomain),
+          await deps.registry.getInspectStats(t.id),
+        ),
         user: t.user.email,
       })),
     );
@@ -256,7 +262,7 @@ export function createAdminRouter(deps: {
       return;
     }
 
-    await deps.registry.remove(t.subdomain);
+    await Promise.all([deps.registry.remove(t.subdomain), deps.registry.clearInspectLogs(t.id)]);
     await recordAudit({
       actorId: req.auth!.user.id,
       action: "tunnel.disconnected",
@@ -322,6 +328,9 @@ export function createAdminRouter(deps: {
       actions: allowedActions,
     });
   });
+
+  attachTunnelInspectRoutes(router, "/admin/tunnels", deps.registry, false);
+  attachAdminUpstreamsRoutes(router, deps.registry);
 
   return router;
 }

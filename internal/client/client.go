@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/techvoot/mytunnel/internal/inspector"
 	"github.com/techvoot/mytunnel/pkg/protocol"
 )
 
@@ -36,6 +37,10 @@ type Options struct {
 	// HostHeader overrides the Host sent to the local app: "" keeps the public host,
 	// "rewrite" sends localhost:<port>, anything else is sent as given.
 	HostHeader string
+
+	Inspector       *inspector.MemoryStore
+	activeRouteUUID atomic.Value
+	activeSubdomain atomic.Value
 }
 
 // Run connects once and blocks until the session ends or ctx is cancelled.
@@ -85,6 +90,8 @@ func Run(ctx context.Context, o Options) error {
 	if o.OnConnect != nil {
 		o.OnConnect(reg)
 	}
+	o.activeRouteUUID.Store(reg.TunnelID)
+	o.activeSubdomain.Store(reg.Subdomain)
 
 	go func() { <-ctx.Done(); sess.Close() }()
 	hb := o.HeartbeatEvery
@@ -195,23 +202,79 @@ func handleStream(st protocol.Stream, local *http.Transport, o Options) {
 	}
 	_ = st.SetDeadline(time.Time{})
 	start := time.Now()
+	clientIP := req.Header.Get("X-Forwarded-For")
+	reqPath := req.URL.RequestURI()
+	reqProto := req.Proto
+	var reqCap []byte
+	var reqTrunc bool
+	var reqHeaders map[string][]string
+	if o.Inspector != nil {
+		reqCap, reqTrunc, req.Body = inspector.ReadAndRestoreBody(req)
+		reqHeaders = inspector.CloneHeaders(req.Header)
+	}
 	req.RequestURI = ""
 	req.URL.Scheme = "http"
 	req.URL.Host = fmt.Sprintf("127.0.0.1:%d", o.LocalPort)
 	req.Host = localHost(o, req.Host)
 	resp, err := local.RoundTrip(req)
 	status := http.StatusBadGateway
+	var respTB *teeBody
+	var respHeaders map[string][]string
+	var statusText string
 	if err != nil {
 		msg := "Local application unreachable\n"
+		statusText = "502 Bad Gateway"
 		fmt.Fprintf(st, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(msg), msg)
 	} else {
 		status = resp.StatusCode
+		statusText = fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+		if o.Inspector != nil && resp.StatusCode != http.StatusSwitchingProtocols {
+			respHeaders = inspector.CloneHeaders(resp.Header)
+			respTB = &teeBody{rc: resp.Body}
+			resp.Body = respTB
+		}
 		resp.Close = true
 		_ = resp.Write(st)
 		resp.Body.Close()
 	}
+	dur := time.Since(start)
+	if o.Inspector != nil {
+		routeID, _ := o.activeRouteUUID.Load().(string)
+		sub, _ := o.activeSubdomain.Load().(string)
+		var respCap []byte
+		var respSize int64
+		var respTrunc bool
+		if respTB != nil {
+			respCap = respTB.buf.Bytes()
+			respSize = respTB.total
+			respTrunc = respTB.truncated
+		}
+		respB64, respDecompTrunc := inspector.EncodeResponseBody(respCap, respHeaders)
+		o.Inspector.Add(inspector.Entry{
+			ID:                inspector.NewID(),
+			RouteUUID:         routeID,
+			Subdomain:         sub,
+			Kind:              "tunnel",
+			Timestamp:         start,
+			DurationMs:        float64(dur.Microseconds()) / 1000.0,
+			ClientIP:          clientIP,
+			Method:            req.Method,
+			Path:              reqPath,
+			Protocol:          reqProto,
+			RequestHeaders:    reqHeaders,
+			RequestBodyB64:    inspector.EncodeBody(reqCap),
+			RequestSize:       int64(len(reqCap)),
+			RequestTruncated:  reqTrunc,
+			Status:            status,
+			StatusText:        statusText,
+			ResponseHeaders:   respHeaders,
+			ResponseBodyB64:   respB64,
+			ResponseSize:      respSize,
+			ResponseTruncated: respTrunc || respDecompTrunc,
+		})
+	}
 	if o.OnRequest != nil {
-		o.OnRequest(req.Method, req.URL.RequestURI(), status, time.Since(start))
+		o.OnRequest(req.Method, reqPath, status, dur)
 	}
 }
 

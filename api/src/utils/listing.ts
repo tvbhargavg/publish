@@ -23,7 +23,7 @@ export function normalizeSearch(raw: unknown): string | undefined {
 export function paginateMeta(total: number, page: number, perPage: number) {
   const lastPage = Math.max(1, Math.ceil(total / perPage));
   const currentPage = Math.min(Math.max(1, page), lastPage);
-  const from = total === 0 ? 0 : (currentPage - 1) * perPage + 1;
+  const from = total === 0 ? 0 : ((currentPage - 1) * perPage) + 1;
   const to = total === 0 ? 0 : Math.min(total, currentPage * perPage);
   return {
     total,

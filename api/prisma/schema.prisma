@@ -28,6 +28,7 @@ model User {
   reservations SubdomainReservation[]
   tunnels      Tunnel[]
   auditLogs    AuditLog[]
+  upstreamRoutes UpstreamRoute[]
 
   @@map("users")
 }
@@ -79,6 +80,7 @@ model Tunnel {
   tokenId     Int?      @map("token_id")
   subdomain   String    @db.VarChar(63)
   localPort   Int       @map("local_port")
+  shareToken  String?   @map("share_token") @db.VarChar(64)
   status      String    @default("active") @db.VarChar(16)
   startedAt   DateTime  @default(now()) @map("started_at")
   closedAt    DateTime? @map("closed_at")
@@ -111,4 +113,22 @@ model AuditLog {
 
   @@index([action])
   @@map("audit_logs")
+}
+
+model UpstreamRoute {
+  id           Int      @id @default(autoincrement())
+  uuid         String   @unique @default(uuid()) @db.Uuid
+  createdById  Int?     @map("created_by_id")
+  subdomain    String   @unique @db.VarChar(63)
+  targetUrl    String   @map("target_url") @db.VarChar(512)
+  preserveHost Boolean  @default(false) @map("preserve_host")
+  enabled      Boolean  @default(true)
+  shareToken   String?  @map("share_token") @db.VarChar(64)
+  description  String?  @db.VarChar(200)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@map("upstream_routes")
 }

@@ -8,7 +8,10 @@ export function proxy(req: NextRequest): NextResponse {
   const hasSession = Boolean(req.cookies.get(SESSION_COOKIE_NAME)?.value);
   const pathname = req.nextUrl.pathname;
   const isExpired = req.nextUrl.searchParams.get("expired") === "1";
-  const isPublicAuth = PUBLIC_AUTH_ROUTES.has(pathname);
+  const isPublicAuth =
+    PUBLIC_AUTH_ROUTES.has(pathname) ||
+    pathname === ROUTES.INSPECT ||
+    pathname.startsWith(`${ROUTES.INSPECT}/`);
 
   if (pathname === ROUTES.HOME) {
     return NextResponse.redirect(

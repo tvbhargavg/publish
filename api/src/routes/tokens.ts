@@ -79,7 +79,7 @@ export function createTokensRouter(): Router {
 
     const expiresAt =
       expiresDays !== undefined && expiresDays !== null
-        ? new Date(Date.now() + expiresDays * 86_400_000)
+        ? new Date(Date.now() + (expiresDays * 86_400_000))
         : null;
     const created = await createApiToken(user.id, name, expiresAt);
 

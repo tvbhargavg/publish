@@ -19,6 +19,7 @@ api/.env
 portal/node_modules/
 portal/.next/
 portal/.env
+node_modules/
 .run/
 
 .playwright-mcp/

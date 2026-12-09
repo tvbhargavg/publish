@@ -7,6 +7,7 @@ async function main() {
   try {
     const authorizer = new TunnelAuthorizer(registry);
     const closed = await authorizer.reapStale();
+    await registry.trimInspectLogs(10);
     console.log(`Closed ${closed} stale tunnel record(s).`);
   } finally {
     await registry.close();

@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/techvoot/mytunnel/internal/client"
+	"github.com/techvoot/mytunnel/internal/inspector"
 	"github.com/techvoot/mytunnel/pkg/protocol"
 )
 
@@ -202,6 +204,7 @@ func httpCmd(args []string) {
 	caFile := fs.String("ca-file", os.Getenv("PUBLISH_CA_FILE"), "extra CA certificate (PEM) to trust, for dev certs")
 	sub := fs.String("subdomain", "", "request a specific subdomain")
 	hostHeader := fs.String("host-header", "", "Host header sent to your app: `rewrite` (localhost:<port>) or a custom value")
+	inspectAddr := fs.String("inspect-addr", envOr("PUBLISH_INSPECT_ADDR", "127.0.0.1:4040"), "local web inspector address (`off` to disable)")
 	// allow `http 8000 --flag` as well as `http --flag 8000`
 	var pos []string
 	rest := args
@@ -242,28 +245,63 @@ func httpCmd(args []string) {
 	save()
 	defer client.RemoveState(confDir(), st.PID)
 
-	err = client.RunForever(ctx, client.Options{
+	var routeMu sync.RWMutex
+	routeInfo := inspector.RouteInfo{
+		Kind:   "tunnel",
+		Target: fmt.Sprintf("http://127.0.0.1:%d", port),
+		Status: "connecting",
+	}
+	opts := client.Options{
 		ServerAddr: *server, Token: tok, LocalPort: port, TLS: tc, Version: version, RequestedSubdomain: *sub, HostHeader: *hostHeader,
-		OnConnect: func(reg protocol.Registered) {
-			st.URL, st.Status = reg.URL, "online"
+	}
+	var inspectURL string
+	if *inspectAddr != "" && !strings.EqualFold(*inspectAddr, "off") {
+		store := inspector.NewMemoryStore()
+		opts.Inspector = store
+		if bound, ierr := client.StartInspector(ctx, *inspectAddr, &opts, func() inspector.RouteInfo {
+			routeMu.RLock()
+			defer routeMu.RUnlock()
+			return routeInfo
+		}, store); ierr == nil {
+			inspectURL = "http://" + bound + "/inspect/http"
+		} else {
+			fmt.Fprintf(os.Stderr, "Inspector disabled: %v\n", ierr)
+		}
+	}
+
+	opts.OnConnect = func(reg protocol.Registered) {
+		st.URL, st.Status = reg.URL, "online"
+		save()
+		routeMu.Lock()
+		routeInfo.UUID = reg.TunnelID
+		routeInfo.Subdomain = reg.Subdomain
+		routeInfo.PublicURL = reg.URL
+		routeInfo.Status = "online"
+		routeMu.Unlock()
+		fmt.Println("Tunnel connected")
+		fmt.Printf("Forwarding %s -> http://localhost:%d\n", reg.URL, port)
+		if inspectURL != "" {
+			fmt.Printf("Inspector  %s\n", inspectURL)
+		}
+	}
+	opts.OnStatus = func(s string) {
+		if strings.HasPrefix(s, "reconnecting") {
+			st.Status = "reconnecting"
 			save()
-			fmt.Println("Tunnel connected")
-			fmt.Printf("Forwarding %s -> http://localhost:%d\n", reg.URL, port)
-		},
-		OnStatus: func(s string) {
-			if strings.HasPrefix(s, "reconnecting") {
-				st.Status = "reconnecting"
-				save()
-				fmt.Println(s)
-			}
-		},
-		OnRequest: func(m, p string, status int, d time.Duration) {
-			fmt.Printf("%s %-6s %s %d (%s)\n", time.Now().Format("15:04:05"), m, p, status, d.Round(time.Millisecond))
-			if (status == 400 || status == 403) && *hostHeader == "" && hinted.CompareAndSwap(false, true) {
-				fmt.Printf("Tip: if your app says \"Invalid host header\", run: publish http %d --host-header rewrite\n", port)
-			}
-		},
-	})
+			routeMu.Lock()
+			routeInfo.Status = "reconnecting"
+			routeMu.Unlock()
+			fmt.Println(s)
+		}
+	}
+	opts.OnRequest = func(m, p string, status int, d time.Duration) {
+		fmt.Printf("%s %-6s %s %d (%s)\n", time.Now().Format("15:04:05"), m, p, status, d.Round(time.Millisecond))
+		if (status == 400 || status == 403) && *hostHeader == "" && hinted.CompareAndSwap(false, true) {
+			fmt.Printf("Tip: if your app says \"Invalid host header\", run: publish http %d --host-header rewrite\n", port)
+		}
+	}
+
+	err = client.RunForever(ctx, opts)
 	if err != nil {
 		fatal(err)
 	}

@@ -86,7 +86,9 @@ func run() error {
 	}
 	admin := &http.Server{Addr: cfg.AdminListenAddr, Handler: srv.AdminHandler(), ReadHeaderTimeout: 5 * time.Second}
 
-	errc := make(chan error, 3)
+	var inspectSrv *http.Server
+	errc := make(chan error, 4)
+	go srv.StartInspectCleaner(ctx)
 	go func() { errc <- srv.ServeControl(ctx, ctlLn) }()
 	go func() {
 		if tlsConf != nil {
@@ -96,7 +98,15 @@ func run() error {
 		}
 	}()
 	go func() { errc <- admin.ListenAndServe() }()
-	log.Info("tunnel server started", "env", cfg.Env, "base_domain", cfg.BaseDomain, "control_port", cfg.ControlPort, "public_port", pubPort, "tls", cfg.TLSMode, "redis", cfg.RedisAddr != "")
+	if cfg.InspectorAddr != "" {
+		inspectSrv = &http.Server{Addr: cfg.InspectorAddr, Handler: srv.InspectorHandler(), ReadHeaderTimeout: 5 * time.Second}
+		go func() {
+			if err := inspectSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Warn("inspector server stopped", "addr", cfg.InspectorAddr, "error", err)
+			}
+		}()
+	}
+	log.Info("tunnel server started", "env", cfg.Env, "base_domain", cfg.BaseDomain, "control_port", cfg.ControlPort, "public_port", pubPort, "tls", cfg.TLSMode, "redis", cfg.RedisAddr != "", "inspector", cfg.InspectorAddr)
 
 	select {
 	case <-ctx.Done():
@@ -109,6 +119,9 @@ func run() error {
 	defer c()
 	_ = pub.Shutdown(sctx)
 	_ = admin.Shutdown(sctx)
+	if inspectSrv != nil {
+		_ = inspectSrv.Shutdown(sctx)
+	}
 	log.Info("shutdown complete")
 	return nil
 }

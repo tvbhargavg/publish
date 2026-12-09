@@ -88,3 +88,53 @@ func (h *HTTP) Authorize(ctx context.Context, id Identity, r AuthorizeRequest) (
 func (h *HTTP) Closed(ctx context.Context, tunnelID string, u Usage) {
 	_, _ = h.post(ctx, "/internal/v1/tunnels/"+tunnelID+"/closed", u, nil)
 }
+
+func (h *HTTP) LookupUpstream(ctx context.Context, subdomain string) (*UpstreamRoute, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", h.base+"/internal/v1/upstreams/"+subdomain, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Internal-Secret", h.secret)
+	resp, err := h.c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("upstream lookup backend status %d", resp.StatusCode)
+	}
+	var out UpstreamRoute
+	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20)).Decode(&out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (h *HTTP) LookupInspect(ctx context.Context, routeUUID string) (*InspectTarget, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", h.base+"/internal/v1/inspect/"+routeUUID, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Internal-Secret", h.secret)
+	resp, err := h.c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("inspect lookup backend status %d", resp.StatusCode)
+	}
+	var out InspectTarget
+	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20)).Decode(&out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

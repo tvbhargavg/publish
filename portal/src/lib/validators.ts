@@ -38,6 +38,27 @@ export const validators = {
     return true;
   },
 
+  upstreamTarget: (value: string) => {
+    const v = value.trim();
+    if (!v) return "Target address is required.";
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `http://${v}`;
+    try {
+      const parsed = new URL(withScheme);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return "Only http:// and https:// targets are supported.";
+      }
+      if (!parsed.hostname || parsed.username || parsed.password) {
+        return "Enter a valid host or IP:port (e.g. http://72.61.224.2:5006).";
+      }
+      if ((parsed.pathname !== "" && parsed.pathname !== "/") || parsed.search || parsed.hash) {
+        return "Enter the base server address only (no path like /login or query string).";
+      }
+      return true;
+    } catch {
+      return "Enter a valid address like http://72.61.224.2:5006 or 72.61.224.2:5006.";
+    }
+  },
+
   intRange:
     (min: number, max: number, optional = false) =>
     (value: string) => {

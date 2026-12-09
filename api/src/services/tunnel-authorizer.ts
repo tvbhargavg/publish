@@ -66,7 +66,7 @@ export class TunnelAuthorizer {
   constructor(private readonly registry: TunnelRegistry) {}
 
   async reapStale(userId?: number): Promise<number> {
-    const grace = new Date(Date.now() - config.tunnel.staleGraceSeconds * 1000);
+    const grace = new Date(Date.now() - (config.tunnel.staleGraceSeconds * 1000));
     const candidates = await prisma.tunnel.findMany({
       where: {
         status: "active",
@@ -87,6 +87,7 @@ export class TunnelAuthorizer {
             closeReason: "expired",
           },
         });
+        await this.registry.clearInspectLogs(t.id);
         closedCount++;
       }
     }
@@ -164,13 +165,20 @@ export class TunnelAuthorizer {
         if (conflict) {
           throw new PolicyError(409, "subdomain in use");
         }
+        const upstreamConflict = await tx.upstreamRoute.findUnique({
+          where: { subdomain: sub },
+          select: { id: true },
+        });
+        if (upstreamConflict) {
+          throw new PolicyError(409, "subdomain in use");
+        }
       } else {
         while (true) {
           const candidate = randomSubdomain(8);
           if (!validSubdomain(candidate) || config.tunnel.reserved.includes(candidate)) {
             continue;
           }
-          const [resExists, activeExists] = await Promise.all([
+          const [resExists, activeExists, upstreamExists] = await Promise.all([
             tx.subdomainReservation.findUnique({
               where: { subdomain: candidate },
               select: { id: true },
@@ -179,8 +187,12 @@ export class TunnelAuthorizer {
               where: { subdomain: candidate, status: "active" },
               select: { id: true },
             }),
+            tx.upstreamRoute.findUnique({
+              where: { subdomain: candidate },
+              select: { id: true },
+            }),
           ]);
-          if (!resExists && !activeExists) {
+          if (!resExists && !activeExists && !upstreamExists) {
             sub = candidate;
             break;
           }

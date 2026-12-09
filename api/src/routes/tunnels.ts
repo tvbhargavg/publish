@@ -4,6 +4,7 @@ import { prisma } from "../db.js";
 import { config } from "../env.js";
 import { requireActive, requireAuth, requireVerified } from "../middleware/auth.js";
 import { recordAudit } from "../services/audit.js";
+import { attachTunnelInspectRoutes } from "../services/inspect.js";
 import {
   monthlyUsageForUser,
   TunnelAuthorizer,
@@ -53,7 +54,13 @@ export function createTunnelsRouter(deps: {
     ]);
 
     const data = await Promise.all(
-      rows.map(async (t) => presentTunnel(t, await deps.registry.get(t.subdomain))),
+      rows.map(async (t) =>
+        presentTunnel(
+          t,
+          await deps.registry.get(t.subdomain),
+          await deps.registry.getInspectStats(t.id),
+        ),
+      ),
     );
 
     res.json({
@@ -73,7 +80,7 @@ export function createTunnelsRouter(deps: {
     const page = parsePage(req.query.page);
 
     const startedAfter = period
-      ? new Date(Date.now() - Number.parseInt(period, 10) * 86_400_000)
+      ? new Date(Date.now() - (Number.parseInt(period, 10) * 86_400_000))
       : undefined;
 
     const where: Prisma.TunnelWhereInput = {
@@ -115,7 +122,7 @@ export function createTunnelsRouter(deps: {
       return;
     }
 
-    await deps.registry.remove(t.subdomain);
+    await Promise.all([deps.registry.remove(t.subdomain), deps.registry.clearInspectLogs(t.id)]);
     await recordAudit({
       actorId: user.id,
       action: "tunnel.disconnected",
@@ -141,6 +148,8 @@ export function createTunnelsRouter(deps: {
       monthly_bytes_limit: user.monthlyBytesLimit !== null ? Number(user.monthlyBytesLimit) : null,
     });
   });
+
+  attachTunnelInspectRoutes(router, "/tunnels", deps.registry, true);
 
   return router;
 }

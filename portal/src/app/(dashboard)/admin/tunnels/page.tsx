@@ -1,18 +1,20 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ColumnDef } from "@tanstack/react-table";
-import { Unplug } from "lucide-react";
+import { Activity, Unplug } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable } from "@/components/shared/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ROUTES } from "@/constants";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { extractApiError } from "@/lib/api-client";
-import { formatRelativeTime } from "@/lib/utils";
+import { formatBytes, formatRelativeTime } from "@/lib/utils";
 import { adminService } from "@/modules/admin/admin-service";
 import { AdminTabs } from "@/modules/admin/components/admin-tabs";
 import type { TunnelItem } from "@/types";
@@ -20,6 +22,7 @@ import type { TunnelItem } from "@/types";
 export default function AdminTunnelsPage(): React.ReactElement {
   const t = useTranslations("admin");
   const tt = useTranslations("tunnels");
+  const ti = useTranslations("inspector");
   const qc = useQueryClient();
 
   const [search, setSearch] = React.useState("");
@@ -78,6 +81,24 @@ export default function AdminTunnelsPage(): React.ReactElement {
         ),
       },
       {
+        id: "traffic",
+        header: ti("colTraffic"),
+        cell: ({ row }) => {
+          const reqs = row.original.stats?.requests ?? row.original.requests;
+          const bytes =
+            (row.original.stats?.bytes_in ?? row.original.bytes_in) +
+            (row.original.stats?.bytes_out ?? row.original.bytes_out);
+          return (
+            <span className="text-xs text-muted-foreground">
+              {ti("trafficSummary", {
+                count: reqs,
+                bytes: formatBytes(bytes),
+              })}
+            </span>
+          );
+        },
+      },
+      {
         accessorKey: "started_at",
         header: tt("colStarted"),
         cell: ({ row }) => formatRelativeTime(row.original.started_at),
@@ -86,7 +107,15 @@ export default function AdminTunnelsPage(): React.ReactElement {
         id: "actions",
         header: "",
         cell: ({ row }) => (
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-1">
+            <Link
+              href={`${ROUTES.ADMIN_TUNNELS}/${row.original.id}`}
+              aria-label={ti("inspectAction")}
+              title={ti("inspectAction")}
+              className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Activity className="size-4" />
+            </Link>
             <Button
               type="button"
               variant="ghost"
@@ -102,7 +131,7 @@ export default function AdminTunnelsPage(): React.ReactElement {
         ),
       },
     ],
-    [t, tt],
+    [t, tt, ti],
   );
 
   const handleConfirm = async () => {

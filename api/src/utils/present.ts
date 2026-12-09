@@ -1,6 +1,6 @@
-import type { Tunnel, User } from "@prisma/client";
+import type { Tunnel, UpstreamRoute, User } from "@prisma/client";
 import { config } from "../env.js";
-import type { LiveTunnelEntry } from "../services/tunnel-registry.js";
+import type { InspectStats, LiveTunnelEntry } from "../services/tunnel-registry.js";
 import { publicUrlFor, reservationLimit, tunnelLimit } from "../services/tunnel-authorizer.js";
 
 export function presentUser(u: User) {
@@ -26,7 +26,18 @@ export function presentUser(u: User) {
   };
 }
 
-export function presentTunnel(t: Tunnel, live: LiveTunnelEntry | null = null) {
+export function presentTunnel(
+  t: Tunnel,
+  live: LiveTunnelEntry | null = null,
+  liveStats?: InspectStats,
+) {
+  const dbReq = Number(t.requests);
+  const dbIn = Number(t.bytesIn);
+  const dbOut = Number(t.bytesOut);
+  const requests = t.status === "active" && liveStats ? Math.max(dbReq, liveStats.requests) : dbReq;
+  const bytesIn = t.status === "active" && liveStats ? Math.max(dbIn, liveStats.bytes_in) : dbIn;
+  const bytesOut = t.status === "active" && liveStats ? Math.max(dbOut, liveStats.bytes_out) : dbOut;
+
   return {
     id: t.id,
     subdomain: t.subdomain,
@@ -36,11 +47,34 @@ export function presentTunnel(t: Tunnel, live: LiveTunnelEntry | null = null) {
     started_at: t.startedAt.toISOString(),
     closed_at: t.closedAt ? t.closedAt.toISOString() : null,
     close_reason: t.closeReason,
-    requests: Number(t.requests),
-    bytes_in: Number(t.bytesIn),
-    bytes_out: Number(t.bytesOut),
+    requests,
+    bytes_in: bytesIn,
+    bytes_out: bytesOut,
     last_heartbeat: live ? live.last_heartbeat : null,
     online: Boolean(live),
+    share_enabled: Boolean(t.shareToken),
+    ...(liveStats ? { stats: liveStats } : {}),
+  };
+}
+
+export function presentUpstreamRoute(
+  route: UpstreamRoute & { createdBy?: { email: string } | null },
+  stats?: InspectStats,
+) {
+  return {
+    id: route.id,
+    uuid: route.uuid,
+    subdomain: route.subdomain,
+    url: publicUrlFor(route.subdomain),
+    target_url: route.targetUrl,
+    preserve_host: route.preserveHost,
+    enabled: route.enabled,
+    description: route.description,
+    created_by: route.createdBy?.email ?? null,
+    share_enabled: Boolean(route.shareToken),
+    ...(stats ? { stats } : {}),
+    created_at: route.createdAt.toISOString(),
+    updated_at: route.updatedAt.toISOString(),
   };
 }
 
@@ -50,6 +84,7 @@ export function getPublicConfig() {
     server_host: config.tunnel.serverHost,
     control_port: config.tunnel.controlPort,
     tls: config.tunnel.tls,
+    inspector_url: config.tunnel.inspectorUrl || null,
     allow_registration: config.tunnel.allowRegistration,
     free_max_tunnels: config.tunnel.freeMaxTunnels,
     free_max_reservations: config.tunnel.freeMaxReservations,

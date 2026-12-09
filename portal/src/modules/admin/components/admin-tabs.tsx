@@ -14,6 +14,7 @@ export function AdminTabs(): React.ReactElement {
   const tabs = [
     { href: ROUTES.ADMIN, label: t("tabUsers") },
     { href: ROUTES.ADMIN_TUNNELS, label: t("tabTunnels") },
+    { href: ROUTES.ADMIN_UPSTREAMS, label: t("tabUpstreams") },
     { href: ROUTES.ADMIN_AUDIT, label: t("tabAudit") },
   ];
 

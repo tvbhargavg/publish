@@ -176,6 +176,12 @@ func (r *revocableAuth) Authorize(context.Context, authclient.Identity, authclie
 	return authclient.Authorization{}, nil
 }
 func (r *revocableAuth) Closed(context.Context, string, authclient.Usage) {}
+func (r *revocableAuth) LookupUpstream(context.Context, string) (*authclient.UpstreamRoute, error) {
+	return nil, nil
+}
+func (r *revocableAuth) LookupInspect(context.Context, string) (*authclient.InspectTarget, error) {
+	return nil, nil
+}
 
 func TestRevocationDropsLiveTunnel(t *testing.T) {
 	t.Setenv("BASE_DOMAIN", "example.test")

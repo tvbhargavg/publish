@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { type ColumnDef } from "@tanstack/react-table";
-import { Unplug } from "lucide-react";
+import { Activity, Unplug } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -26,6 +26,7 @@ import type { TunnelItem } from "@/types";
 
 export default function DashboardPage(): React.ReactElement {
   const t = useTranslations("tunnels");
+  const ti = useTranslations("inspector");
   const user = useAuthStore((s) => s.user);
   const cfg = useAuthStore((s) => s.config);
 
@@ -88,6 +89,24 @@ export default function DashboardPage(): React.ReactElement {
         cell: ({ row }) => formatRelativeTime(row.original.last_heartbeat),
       },
       {
+        id: "traffic",
+        header: ti("colTraffic"),
+        cell: ({ row }) => {
+          const reqs = row.original.stats?.requests ?? row.original.requests;
+          const bytes =
+            (row.original.stats?.bytes_in ?? row.original.bytes_in) +
+            (row.original.stats?.bytes_out ?? row.original.bytes_out);
+          return (
+            <span className="text-xs text-muted-foreground">
+              {ti("trafficSummary", {
+                count: reqs,
+                bytes: formatBytes(bytes),
+              })}
+            </span>
+          );
+        },
+      },
+      {
         accessorKey: "started_at",
         header: t("colStarted"),
         cell: ({ row }) => formatRelativeTime(row.original.started_at),
@@ -96,7 +115,15 @@ export default function DashboardPage(): React.ReactElement {
         id: "actions",
         header: "",
         cell: ({ row }) => (
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-1">
+            <Link
+              href={`${ROUTES.TUNNEL_DETAIL}/${row.original.id}`}
+              aria-label={ti("inspectAction")}
+              title={ti("inspectAction")}
+              className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Activity className="size-4" />
+            </Link>
             <Button
               type="button"
               variant="ghost"
@@ -112,7 +139,7 @@ export default function DashboardPage(): React.ReactElement {
         ),
       },
     ],
-    [t],
+    [t, ti],
   );
 
   const handleConfirmDisconnect = async () => {

@@ -18,7 +18,7 @@ export function createTestHarness() {
 
 export async function resetDatabase() {
   await prisma.$executeRawUnsafe(
-    `TRUNCATE TABLE audit_logs, tunnels, subdomain_reservations, personal_access_tokens, web_sessions, users RESTART IDENTITY CASCADE`,
+    `TRUNCATE TABLE upstream_routes, audit_logs, tunnels, subdomain_reservations, personal_access_tokens, web_sessions, users RESTART IDENTITY CASCADE`,
   );
 }
 

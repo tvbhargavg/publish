@@ -28,6 +28,7 @@ export interface PublicConfig {
   server_host: string;
   control_port: number;
   tls: boolean;
+  inspector_url?: string | null;
   allow_registration: boolean;
   free_max_tunnels: number;
   free_max_reservations: number;
@@ -59,6 +60,8 @@ export interface TunnelItem {
   last_heartbeat: number | null;
   online: boolean;
   user?: string;
+  share_enabled?: boolean;
+  stats?: InspectStats;
 }
 
 export interface UsageSummary {
@@ -92,6 +95,92 @@ export interface AuditLogItem {
   ip: string | null;
   actor_email: string | null;
   created_at: string;
+}
+
+export interface UpstreamRouteItem {
+  id: number;
+  uuid: string;
+  subdomain: string;
+  url: string;
+  target_url: string;
+  preserve_host: boolean;
+  enabled: boolean;
+  description: string | null;
+  created_by: string | null;
+  share_enabled?: boolean;
+  stats?: InspectStats;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InspectStats {
+  requests: number;
+  bytes_in: number;
+  bytes_out: number;
+  status_2xx: number;
+  status_3xx: number;
+  status_4xx: number;
+  status_5xx: number;
+  last_request_at: number;
+}
+
+export interface InspectLogEntry {
+  id: string;
+  route_uuid: string;
+  subdomain: string;
+  kind: "tunnel" | "upstream";
+  timestamp: string;
+  duration_ms: number;
+  client_ip: string;
+  method: string;
+  path: string;
+  protocol: string;
+  request_headers: Record<string, string[]>;
+  request_body: string;
+  request_size: number;
+  request_truncated: boolean;
+  status: number;
+  status_text: string;
+  response_headers: Record<string, string[]>;
+  response_body: string;
+  response_size: number;
+  response_truncated: boolean;
+}
+
+export interface InspectRouteDetails {
+  uuid: string;
+  kind: "tunnel" | "upstream";
+  subdomain: string;
+  url: string;
+  target: string;
+  status: string;
+  online: boolean;
+  preserve_host: boolean;
+  description: string | null;
+  started_at: string;
+  share_enabled: boolean;
+  share_token?: string | null;
+  inspector_port_url?: string | null;
+}
+
+export interface InspectResponse {
+  route: InspectRouteDetails;
+  stats: InspectStats;
+  requests: InspectLogEntry[];
+}
+
+export interface ShareTokenResult {
+  share_enabled: boolean;
+  share_token: string | null;
+  inspector_port_url?: string | null;
+}
+
+export interface UpstreamCheckResult {
+  reachable: boolean;
+  status: number | null;
+  latency_ms: number;
+  location?: string | null;
+  error?: string;
 }
 
 export interface InstallBinaryItem {

@@ -316,7 +316,7 @@ describe("API & Internal Tunnel Contract", () => {
 
   it("reaper closes stale rows only", async () => {
     const u = await createUser();
-    const tenMinsAgo = new Date(Date.now() - 10 * 60_000);
+    const tenMinsAgo = new Date(Date.now() - (10 * 60_000));
     const stale = await prisma.tunnel.create({
       data: { userId: u.id, subdomain: "stale-one", localPort: 1, startedAt: tenMinsAgo },
     });
@@ -418,5 +418,243 @@ describe("API & Internal Tunnel Contract", () => {
     const b = await bearerFor(u.id);
     await prisma.user.update({ where: { id: u.id }, data: { disabledAt: new Date() } });
     await request(harness.app).get("/api/v1/me").set(b.header).expect(403);
+  });
+
+  it("admin upstream routes CRUD, registry sync, collisions, and internal lookup", async () => {
+    const u = await createUser({ tunnelAccess: true });
+    const adm = await createUser({ isAdmin: true });
+    const bu = await bearerFor(u.id);
+    const ba = await bearerFor(adm.id);
+
+    // Non-admins are blocked
+    await request(harness.app).get("/api/v1/admin/upstreams").set(bu.header).expect(403);
+    await request(harness.app)
+      .post("/api/v1/admin/upstreams")
+      .set(bu.header)
+      .send({ subdomain: "erp-demo", target_url: "72.61.224.2:5006" })
+      .expect(403);
+
+    // Validation rejects path or metadata IP or reserved subdomains
+    await request(harness.app)
+      .post("/api/v1/admin/upstreams")
+      .set(ba.header)
+      .send({ subdomain: "erp-demo", target_url: "http://72.61.224.2:5006/login" })
+      .expect(422);
+    await request(harness.app)
+      .post("/api/v1/admin/upstreams")
+      .set(ba.header)
+      .send({ subdomain: "erp-demo", target_url: "http://169.254.169.254" })
+      .expect(422);
+    await request(harness.app)
+      .post("/api/v1/admin/upstreams")
+      .set(ba.header)
+      .send({ subdomain: "admin", target_url: "72.61.224.2:5006" })
+      .expect(422);
+
+    // Creating route normalizes scheme + trailing slash and syncs registry
+    const created = await request(harness.app)
+      .post("/api/v1/admin/upstreams")
+      .set(ba.header)
+      .send({
+        subdomain: "fincaro-os",
+        target_url: "72.61.224.2:5006/",
+        description: "Internal app",
+      })
+      .expect(201);
+
+    expect(created.body.target_url).toBe("http://72.61.224.2:5006");
+    expect(created.body.enabled).toBe(true);
+    expect(await harness.registry.getUpstream("fincaro-os")).toMatchObject({
+      subdomain: "fincaro-os",
+      target_url: "http://72.61.224.2:5006",
+      preserve_host: false,
+    });
+
+    // Internal lookup resolves active upstream route
+    const internalHit = await request(harness.app)
+      .get("/internal/v1/upstreams/fincaro-os")
+      .set(internalHeaders())
+      .expect(200);
+    expect(internalHit.body.target_url).toBe("http://72.61.224.2:5006");
+
+    // Collisions: users cannot reserve or claim CLI tunnel on mapped subdomain
+    await request(harness.app)
+      .post("/api/v1/reservations")
+      .set(bu.header)
+      .send({ subdomain: "fincaro-os" })
+      .expect(409);
+    await request(harness.app)
+      .post("/internal/v1/tunnels/authorize")
+      .set(internalHeaders())
+      .send({ user_id: String(u.id), requested_subdomain: "fincaro-os", local_port: 5000 })
+      .expect(409);
+
+    // Admin cannot map a subdomain already reserved by a user
+    await request(harness.app)
+      .post("/api/v1/reservations")
+      .set(bu.header)
+      .send({ subdomain: "user-box" })
+      .expect(201);
+    await request(harness.app)
+      .post("/api/v1/admin/upstreams")
+      .set(ba.header)
+      .send({ subdomain: "user-box", target_url: "http://72.61.224.2:5006" })
+      .expect(409);
+
+    // Disabling removes from Redis and makes internal lookup return 404
+    const disabled = await request(harness.app)
+      .patch(`/api/v1/admin/upstreams/${created.body.id}`)
+      .set(ba.header)
+      .send({ enabled: false, preserve_host: true })
+      .expect(200);
+    expect(disabled.body.enabled).toBe(false);
+    expect(await harness.registry.getUpstream("fincaro-os")).toBeNull();
+    await request(harness.app)
+      .get("/internal/v1/upstreams/fincaro-os")
+      .set(internalHeaders())
+      .expect(404);
+
+    // Re-enabling restores Redis entry
+    await request(harness.app)
+      .patch(`/api/v1/admin/upstreams/${created.body.id}`)
+      .set(ba.header)
+      .send({ enabled: true })
+      .expect(200);
+    expect(await harness.registry.getUpstream("fincaro-os")).toMatchObject({
+      preserve_host: true,
+    });
+
+    // Listing & search + delete
+    const listed = await request(harness.app)
+      .get("/api/v1/admin/upstreams?q=72.61.224.2")
+      .set(ba.header)
+      .expect(200);
+    expect(listed.body.data).toHaveLength(1);
+
+    await request(harness.app)
+      .delete(`/api/v1/admin/upstreams/${created.body.id}`)
+      .set(ba.header)
+      .expect(204);
+    expect(await harness.registry.getUpstream("fincaro-os")).toBeNull();
+  });
+
+  it("inspector logs, stats, 10-record trim, close cleanup, and UUID share token isolation", async () => {
+    const u = await createUser({ tunnelAccess: true });
+    const other = await createUser({ tunnelAccess: true });
+    const adm = await createUser({ isAdmin: true });
+    const bu = await bearerFor(u.id);
+    const bo = await bearerFor(other.id);
+    const ba = await bearerFor(adm.id);
+
+    const upRes = await request(harness.app)
+      .post("/api/v1/admin/upstreams")
+      .set(ba.header)
+      .send({ subdomain: "erp-inspect", target_url: "http://72.61.224.2:5006" })
+      .expect(201);
+    const upUuid = upRes.body.uuid as string;
+    expect(upUuid).toMatch(/^[0-9a-f-]{36}$/i);
+
+    for (let i = 1; i <= 12; i += 1) {
+      harness.registry.putInspectLog(upUuid, {
+        id: `req-${i}`,
+        route_uuid: upUuid,
+        subdomain: "erp-inspect",
+        kind: "upstream",
+        timestamp: new Date().toISOString(),
+        duration_ms: 12.5,
+        client_ip: "10.0.0.1",
+        method: "GET",
+        path: `/login?step=${i}`,
+        protocol: "HTTP/1.1",
+        request_headers: { Host: ["erp-inspect.example.test"] },
+        request_body: "",
+        request_size: 10,
+        request_truncated: false,
+        status: 200,
+        status_text: "200 OK",
+        response_headers: { "Content-Type": ["text/html"] },
+        response_body: Buffer.from("ok").toString("base64"),
+        response_size: 20,
+        response_truncated: false,
+      });
+    }
+
+    // Periodic trim retains only the last 10 records.
+    await harness.registry.trimInspectLogs(10);
+    const adminInspect = await request(harness.app)
+      .get(`/api/v1/admin/upstreams/${upUuid}/inspect`)
+      .set(ba.header)
+      .expect(200);
+    expect(adminInspect.body.stats.requests).toBe(12);
+    expect(adminInspect.body.requests).toHaveLength(10);
+
+    // Public share access denied before token is generated.
+    await request(harness.app).get(`/api/v1/inspect/${upUuid}`).expect(401);
+
+    // Enable share token -> unauthenticated visitor can fetch isolated route details & logs.
+    const shareRes = await request(harness.app)
+      .post(`/api/v1/admin/upstreams/${upUuid}/share`)
+      .set(ba.header)
+      .expect(200);
+    const shareToken = shareRes.body.share_token as string;
+    expect(shareToken.length).toBeGreaterThan(10);
+
+    const pubInspect = await request(harness.app)
+      .get(`/api/v1/inspect/${upUuid}?token=${shareToken}`)
+      .expect(200);
+    expect(pubInspect.body.route.uuid).toBe(upUuid);
+    expect(pubInspect.body.route.share_token).toBeUndefined();
+    expect(pubInspect.body.requests).toHaveLength(10);
+
+    // Wrong token rejected.
+    await request(harness.app)
+      .get(`/api/v1/inspect/${upUuid}?token=wrong-token`)
+      .expect(401);
+
+    // Disabling upstream clears all logs immediately.
+    await request(harness.app)
+      .patch(`/api/v1/admin/upstreams/${upUuid}`)
+      .set(ba.header)
+      .send({ enabled: false })
+      .expect(200);
+    expect(await harness.registry.listInspectLogs(upUuid)).toHaveLength(0);
+
+    // Tunnel owner vs other user isolation & close cleanup.
+    const tun = await prisma.tunnel.create({
+      data: { userId: u.id, subdomain: "dev-tun", localPort: 5003, status: "active" },
+    });
+    harness.registry.put(tun.subdomain, tun.id, String(u.id), 5003);
+    harness.registry.putInspectLog(tun.id, {
+      id: "t-req-1",
+      route_uuid: tun.id,
+      subdomain: "dev-tun",
+      kind: "tunnel",
+      timestamp: new Date().toISOString(),
+      duration_ms: 4.2,
+      client_ip: "127.0.0.1",
+      method: "GET",
+      path: "/health",
+      protocol: "HTTP/1.1",
+      request_headers: {},
+      request_body: "",
+      request_size: 0,
+      request_truncated: false,
+      status: 200,
+      status_text: "200 OK",
+      response_headers: {},
+      response_body: "",
+      response_size: 5,
+      response_truncated: false,
+    });
+
+    await request(harness.app).get(`/api/v1/tunnels/${tun.id}/inspect`).set(bo.header).expect(404);
+    const ownerInspect = await request(harness.app)
+      .get(`/api/v1/tunnels/${tun.id}/inspect`)
+      .set(bu.header)
+      .expect(200);
+    expect(ownerInspect.body.requests).toHaveLength(1);
+
+    await request(harness.app).delete(`/api/v1/tunnels/${tun.id}`).set(bu.header).expect(204);
+    expect(await harness.registry.listInspectLogs(tun.id)).toHaveLength(0);
   });
 });

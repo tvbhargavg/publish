@@ -64,11 +64,17 @@ export function createReservationsRouter(): Router {
       throw new HttpError(429, "Reservation limit reached");
     }
 
-    const exists = await prisma.subdomainReservation.findUnique({
-      where: { subdomain: sub },
-      select: { id: true },
-    });
-    if (exists) {
+    const [exists, upstreamExists] = await Promise.all([
+      prisma.subdomainReservation.findUnique({
+        where: { subdomain: sub },
+        select: { id: true },
+      }),
+      prisma.upstreamRoute.findUnique({
+        where: { subdomain: sub },
+        select: { id: true },
+      }),
+    ]);
+    if (exists || upstreamExists) {
       throw new HttpError(409, "Subdomain already reserved");
     }
 

@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { prisma } from "../db.js";
 import { config } from "../env.js";
-import type { TunnelAuthorizer } from "../services/tunnel-authorizer.js";
+import { type TunnelAuthorizer, validSubdomain } from "../services/tunnel-authorizer.js";
+import type { TunnelRegistry } from "../services/tunnel-registry.js";
 import { findValidApiToken } from "../services/tokens.js";
 import { PolicyError } from "../utils/errors.js";
 import { asRecord, isValidUuid, optInt, optString, reqInt, reqString } from "../utils/validate.js";
@@ -23,7 +24,10 @@ function requireInternalSecret(req: Request, res: Response, next: NextFunction):
   next();
 }
 
-export function createInternalRouter(authorizer: TunnelAuthorizer): Router {
+export function createInternalRouter(
+  authorizer: TunnelAuthorizer,
+  registry?: TunnelRegistry,
+): Router {
   const router = Router();
   router.use(requireInternalSecret);
 
@@ -115,7 +119,73 @@ export function createInternalRouter(authorizer: TunnelAuthorizer): Router {
         },
       });
     }
+    await registry?.clearInspectLogs(id);
     res.status(204).end();
+  });
+
+  router.get("/upstreams/:subdomain", async (req: Request, res: Response) => {
+    const sub = String(req.params.subdomain ?? "").trim().toLowerCase();
+    if (!validSubdomain(sub)) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    const route = await prisma.upstreamRoute.findFirst({
+      where: { subdomain: sub, enabled: true },
+      select: { uuid: true, subdomain: true, targetUrl: true, preserveHost: true, updatedAt: true },
+    });
+    if (!route) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    res.json({
+      uuid: route.uuid,
+      subdomain: route.subdomain,
+      target_url: route.targetUrl,
+      preserve_host: route.preserveHost,
+      updated_at: Math.floor(route.updatedAt.getTime() / 1000),
+    });
+  });
+
+  router.get("/inspect/:uuid", async (req: Request, res: Response) => {
+    const uuid = String(req.params.uuid ?? "").trim();
+    if (!isValidUuid(uuid)) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+
+    const tunnel = await prisma.tunnel.findFirst({
+      where: { id: uuid, status: "active" },
+    });
+    if (tunnel) {
+      res.json({
+        uuid: tunnel.id,
+        kind: "tunnel",
+        subdomain: tunnel.subdomain,
+        target: `http://127.0.0.1:${tunnel.localPort}`,
+        status: "online",
+        preserve_host: true,
+        share_token: tunnel.shareToken ?? "",
+      });
+      return;
+    }
+
+    const route = await prisma.upstreamRoute.findFirst({
+      where: { uuid, enabled: true },
+    });
+    if (route) {
+      res.json({
+        uuid: route.uuid,
+        kind: "upstream",
+        subdomain: route.subdomain,
+        target: route.targetUrl,
+        status: "enabled",
+        preserve_host: route.preserveHost,
+        share_token: route.shareToken ?? "",
+      });
+      return;
+    }
+
+    res.status(404).json({ error: "not_found" });
   });
 
   return router;

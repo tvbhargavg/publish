@@ -34,7 +34,7 @@ export function verifyEmailLinkParams(
 }
 
 export function buildVerificationUrl(userId: number, email: string): string {
-  const expires = Math.floor(Date.now() / 1000) + config.mail.verificationExpireMinutes * 60;
+  const expires = Math.floor(Date.now() / 1000) + (config.mail.verificationExpireMinutes * 60);
   const hash = crypto.createHash("sha1").update(email.toLowerCase()).digest("hex");
   const sig = buildVerificationSignature(userId, email, expires);
   const url = new URL(`${config.appUrl}/verify-email`);

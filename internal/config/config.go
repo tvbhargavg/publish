@@ -20,6 +20,7 @@ type Config struct {
 	PublicHTTPPort    int
 	PublicHTTPSPort   int
 	AdminListenAddr   string
+	InspectorAddr     string
 	PublicIP          string
 	TLSMode           string
 	TLSCertFile       string
@@ -139,6 +140,7 @@ func Load() (*Config, error) {
 		PublicHTTPPort:    l.int("PUBLIC_HTTP_PORT", 8080),
 		PublicHTTPSPort:   l.int("PUBLIC_HTTPS_PORT", 8443),
 		AdminListenAddr:   str("ADMIN_LISTEN_ADDR", "127.0.0.1:9090"),
+		InspectorAddr:     str("INSPECTOR_ADDR", "127.0.0.1:4040"),
 		PublicIP:          str("PUBLIC_IP", ""),
 		TLSMode:           str("TLS_MODE", "none"),
 		TLSCertFile:       str("TLS_CERT_FILE", ""),

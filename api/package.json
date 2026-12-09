@@ -19,8 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "type-check": "tsc --noEmit",
-    "lint": "eslint .",
-    "format": "prettier --write ."
+    "lint": "eslint ."
   },
   "dependencies": {
     "@prisma/client": "^6.5.0",
@@ -40,9 +39,7 @@
     "@types/supertest": "^6.0.2",
     "eslint": "^9.22.0",
     "eslint-plugin-import": "^2.31.0",
-    "eslint-plugin-prettier": "^5.2.5",
     "globals": "^16.0.0",
-    "prettier": "^3.5.3",
     "prisma": "^6.5.0",
     "supertest": "^7.0.0",
     "tsx": "^4.19.3",
